@@ -1,7 +1,7 @@
 # TalentBoard — HR Admin Dashboard
 
-A modern, responsive Applicant Tracking System (ATS) dashboard for an AI-powered resume
-screening pipeline. Built with **React + TypeScript + Vite + Tailwind CSS** and connected
+The recruiter side of [AI HR Resume Screening](https://github.com/Hassan-Shahzad2/Resume_Validator): a responsive
+dashboard for the candidates that its n8n workflow has read and scored. Built with **React + TypeScript + Vite + Tailwind CSS** and connected
 **directly** to your existing Supabase database. No custom backend.
 
 ## Features
@@ -74,33 +74,43 @@ delimited string (comma / semicolon / newline) — all are parsed automatically.
 
 ## Authentication setup
 
-Login uses Supabase Auth (`signInWithPassword`). Create an admin user in your Supabase
-dashboard under **Authentication → Users**, or enable email sign-ups. There is no separate
-"admin" flag — anyone who can authenticate can access the dashboard, so only create accounts for
-your HR team.
+Login uses Supabase Auth (`signInWithPassword`).
+
+1. **Turn off public sign-ups** under **Authentication → Sign In / Providers**. They are on by default, and the
+   anon key is visible in the browser, so anyone could otherwise create an account.
+2. Create each recruiter under **Authentication → Users**.
+3. Give them the `hr` role. Users can't change `app_metadata` themselves:
+
+```sql
+update auth.users
+set raw_app_meta_data = raw_app_meta_data || '{"role": "hr"}'
+where email = 'recruiter@example.com';
+```
 
 ## Row Level Security (RLS)
 
-If RLS is enabled on the `Candidates` table (recommended), add policies allowing authenticated
-users to `SELECT` and `UPDATE`. Example:
+Enable RLS on the `Candidates` table. Without it, the public anon key can read every candidate.
+These policies let only the `hr` role in, and only change `status`:
 
 ```sql
--- Allow signed-in users to read candidates
+alter table "Candidates" enable row level security;
+
 create policy "read candidates"
 on "Candidates" for select
 to authenticated
-using (true);
+using ((auth.jwt() -> 'app_metadata' ->> 'role') = 'hr');
 
--- Allow signed-in users to update the status field
 create policy "update candidates"
 on "Candidates" for update
 to authenticated
-using (true)
-with check (true);
+using ((auth.jwt() -> 'app_metadata' ->> 'role') = 'hr')
+with check ((auth.jwt() -> 'app_metadata' ->> 'role') = 'hr');
+
+revoke update on "Candidates" from anon, authenticated;
+grant update (status) on "Candidates" to authenticated;
 ```
 
-To lock editing to the `status` column at the database level, use a column-scoped grant or a
-trigger; the app itself only ever writes `status`.
+Recruiters need to sign in again after their role is set.
 
 ## Notes
 
@@ -111,4 +121,4 @@ trigger; the app itself only ever writes `status`.
 
 ## Tech
 
-React 18 · TypeScript · Vite 5 · Tailwind CSS 3 · Supabase JS SDK · Recharts · lucide-react
+React 18 · TypeScript · Vite 8 · Tailwind CSS 3 · Supabase JS SDK · Recharts · lucide-react
